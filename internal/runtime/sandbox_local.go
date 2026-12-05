@@ -58,6 +58,12 @@ func (s *localSandbox) command(ctx context.Context, command CommandSpec, base []
 	cmd := exec.CommandContext(ctx, command.Argv[0], command.Argv[1:]...)
 	cmd.Dir = workspace
 	cmd.Env = appendEnvironment(base, s.environment, command.environment, command.projectCredentialEnv)
+	if s.driver == "host" {
+		cmd.Env, err = hostCommandEnvironment(command, cmd.Env)
+		if err != nil {
+			return nil, err
+		}
+	}
 	cmd.Env = upsertEnv(cmd.Env, "PWD", workspace)
 	cmd.Env = upsertEnv(cmd.Env, "GIT_CEILING_DIRECTORIES", filepath.Dir(workspace))
 	cmd.Stdin = command.Stdin

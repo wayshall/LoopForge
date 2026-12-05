@@ -13,6 +13,7 @@
 #   --name <名称>          机器显示名（默认主机名）
 #   --concurrency <N>      最大并发任务数（默认 1）
 #   --workspace <目录>     工作区根目录（绝对路径，默认 ~/.agentflow-runner/workspace）
+#   --native-mode <模式>   sandbox（默认）或 host（Native 任务使用宿主用户环境，无系统沙箱）
 #   --bin-dir <目录>       二进制安装目录（默认 ~/.local/bin）
 #   --from <文件>          使用本地已编译的 agentflow-runner 二进制
 #   --download-url <URL>   从指定 URL 下载二进制（含 {os} {arch} 占位符）
@@ -35,6 +36,7 @@ TOKEN=""
 NAME=""
 CONCURRENCY="1"
 WORKSPACE_ROOT=""
+NATIVE_MODE=""
 BIN_DIR="${HOME}/.local/bin"
 LOCAL_BINARY=""
 DOWNLOAD_URL=""
@@ -52,6 +54,11 @@ while [[ $# -gt 0 ]]; do
     --token) TOKEN="${2:-}"; shift 2 ;;
     --name) NAME="${2:-}"; shift 2 ;;
     --concurrency) CONCURRENCY="${2:-1}"; shift 2 ;;
+    --native-mode)
+      case "${2:-}" in
+        sandbox|host) NATIVE_MODE="$2"; shift 2 ;;
+        *) echo "[bind-cli] 错误: --native-mode 只能是 sandbox 或 host" >&2; exit 1 ;;
+      esac ;;
     --workspace)
       if [[ "${2:-}" != /* || "${2:-}" == *[[:cntrl:]]* ]]; then
         echo "[bind-cli] 错误: --workspace 需要执行机器上的绝对路径" >&2
@@ -413,6 +420,9 @@ BACKGROUND_PID="${RUNNER_HOME}/service.pid"
 
 if [[ -n "$WORKSPACE_ROOT" && ( "$UPGRADE" == "1" || "$UNINSTALL" == "1" ) ]]; then
   fail "--workspace 用于接入执行机器"
+fi
+if [[ -n "$NATIVE_MODE" && ( "$UPGRADE" == "1" || "$UNINSTALL" == "1" ) ]]; then
+  fail "--native-mode 用于接入执行机器；已安装服务请修改其启动参数或 AGENTFLOW_RUNNER_NATIVE_MODE 环境变量后重启"
 fi
 
 # ---------- 卸载 ----------
@@ -942,6 +952,7 @@ AGENTFLOW_SERVER_URL=${SERVER}
 AGENTFLOW_RUNNER_BOOTSTRAP_TOKEN=${TOKEN}
 AGENTFLOW_RUNNER_NAME=${NAME:-$(hostname)}
 AGENTFLOW_RUNNER_CONCURRENCY=${CONCURRENCY}
+AGENTFLOW_RUNNER_NATIVE_MODE=${NATIVE_MODE:-sandbox}
 AGENTFLOW_GATE_MCP_BINARY=${GATE_BINARY_PATTERN}
 AGENTFLOW_RUNNER_BINARY=${AGENTFLOW_RUNNER_BINARY:-}
 EOF
@@ -956,6 +967,9 @@ export AGENTFLOW_GATE_MCP_BINARY="$GATE_BINARY_PATTERN"
 RUN_ARGS=(-server "$SERVER" -token "$TOKEN" -name "${NAME:-$(hostname)}" -concurrency "$CONCURRENCY" -state "$STATE_FILE")
 if [[ -n "$WORKSPACE_ROOT" ]]; then
   RUN_ARGS+=(--workspace "$WORKSPACE_ROOT")
+fi
+if [[ -n "$NATIVE_MODE" ]]; then
+  RUN_ARGS+=(--native-mode "$NATIVE_MODE")
 fi
 if [[ "$AUTO_UPDATE" == "0" ]]; then
   RUN_ARGS+=(-auto-update=false)

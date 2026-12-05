@@ -36,12 +36,15 @@ func TestBindCLIInstallsDockerRunnerHelper(t *testing.T) {
 		intelHardware, sharedTemplateDir bool
 		arm64OnlyArtifacts               bool
 		templateMissingArch              bool
+		nativeMode                       string
 		trimSavedTemplate                bool
 		relativeServiceTemplate          bool
 		missingRequiredGate              bool
 		missingReplacementHelper         bool
 	}{
 		{name: "macOS_install", hostOS: "darwin", arch: "arm64", unameArch: "arm64"},
+		{name: "macOS_host_mode", hostOS: "darwin", arch: "arm64", unameArch: "arm64", nativeMode: "host"},
+		{name: "Linux_sandbox_mode", hostOS: "linux", arch: "arm64", unameArch: "aarch64", nativeMode: "sandbox"},
 		{name: "macOS_uses_template_in_manual_start_and_upgrade", hostOS: "darwin", arch: "arm64", unameArch: "arm64", templatePath: true, source: "from"},
 		{name: "macOS_rejects_template_aliasing_the_runner", hostOS: "darwin", arch: "arm64", unameArch: "arm64", templatePath: true, helperAliasesRunner: true},
 		{name: "macOS_upgrade", hostOS: "darwin", arch: "amd64", unameArch: "x86_64", upgrade: true},
@@ -181,6 +184,9 @@ func TestBindCLIInstallsDockerRunnerHelper(t *testing.T) {
 			}))
 			defer server.Close()
 			args := []string{script, "--bin-dir", bin, "--no-start"}
+			if tc.nativeMode != "" {
+				args = append(args, "--native-mode", tc.nativeMode)
+			}
 			helper := filepath.Join(bin, "agentflow-runner-linux-"+tc.arch)
 			patternEnv := ""
 			if tc.templatePath {
@@ -378,6 +384,13 @@ func TestBindCLIInstallsDockerRunnerHelper(t *testing.T) {
 			}
 			if tc.source == "checkout" && !strings.Contains(output, "-auto-update=false") {
 				t.Fatalf("local source fallback did not disable automatic updates: %s", output)
+			}
+			if tc.nativeMode != "" {
+				env, err := os.ReadFile(filepath.Join(fixtureHome, ".agentflow-runner", "env"))
+				if err != nil || !strings.Contains(string(env), "AGENTFLOW_RUNNER_NATIVE_MODE="+tc.nativeMode+"\n") ||
+					!strings.Contains(output, "--native-mode "+tc.nativeMode) {
+					t.Fatalf("installer did not persist native mode %q: %v\n%s", tc.nativeMode, err, output)
+				}
 			}
 			if tc.templatePath && !tc.upgrade {
 				var start string

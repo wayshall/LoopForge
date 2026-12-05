@@ -99,3 +99,32 @@ printf 'Node.js 20.20.2\nCodeBuddy v2.185.0-beta.1+fixture\n'
 		t.Fatal("isolated CLI probe did not report a version")
 	}
 }
+
+func TestObserveCLIVersionHostModeUsesIsolatedProbe(t *testing.T) {
+	t.Setenv("PROBE_FIXTURE_SECRET", "only-for-the-normal-process")
+	bin := filepath.Join(t.TempDir(), "codex")
+	script := `#!/bin/sh
+test "$1" = "--version" || exit 1
+test -z "${CODEX_HOME:-}${PROBE_FIXTURE_SECRET:-}" || exit 2
+test "$HOME" = "$TMPDIR" && test . -ef "$HOME" || exit 3
+printf 'codex-cli 0.174.0\n'
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	sandbox := WithSandboxCredentials(&localSandbox{workspace: t.TempDir(), driver: "host"}, RunCredentials{})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	metadata := make(chan [2]string, 1)
+	defer ObserveCLIVersion(ctx, sandbox, "codex", bin, func(version, source string) {
+		metadata <- [2]string{version, source}
+	})()
+	select {
+	case got := <-metadata:
+		if got != [2]string{"0.174.0", "version_probe"} {
+			t.Fatalf("version = %q", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("host-mode CLI probe did not report a version")
+	}
+}

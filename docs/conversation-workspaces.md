@@ -60,6 +60,31 @@ Docker 工作区中，Agent 用 `workbench_preview_service` 分别启动用于�
 
 Docker 与 bwrap 下两种模式的 CLI 都在 `<会话根>/ws` 运行（工作区模式下这里挂的是运行工作区），按 cwd 存放原生会话的 CLI（如 Claude Code、CodeBuddy）进出工作区、换环境都能续接。seatbelt 下由于平台模式与工作区模式的 cwd 不同，或任一环境原生日志确实不可用时，平台在当前阶段用完整对话上下文新建原生会话继续（`cli.resume_fallback`），每个阶段最多一次，并告诉新会话当前所处的模式。
 
+### 本机 Runner 的宿主机模式
+
+Runner 默认使用 `--native-mode sandbox`。在本机 Runner 启动参数中设置
+`--native-mode host`，或在服务进程的环境变量中设置
+`AGENTFLOW_RUNNER_NATIVE_MODE=host` 后重启，Native 工作区会直接在该用户的
+宿主机进程中执行，不使用 Docker、Seatbelt 或 bubblewrap。显式启动参数优先于环境变量。
+这是执行机器本地的配置，平台上的沙箱配置不能远程开启它；Docker 工作区仍使用 Docker。
+
+首次安装可在接入命令末尾追加 `--native-mode host --service`。已有 macOS
+launchd 服务可在 `~/Library/LaunchAgents/com.agentflow.runner.plist` 的
+`ProgramArguments` 中加入 `--native-mode`、`host` 两项，然后卸载并重新加载该服务。
+Linux systemd 服务可通过 drop-in 设置 `Environment=AGENTFLOW_RUNNER_NATIVE_MODE=host`，
+再执行 `systemctl --user daemon-reload` 和 `systemctl --user restart agentflow-runner`。
+`~/.agentflow-runner/env` 是安装记录，单独修改它不保证已生成的服务会加载新设置。
+恢复隔离时将启动参数改为 `--native-mode sandbox` 并重启。
+
+会话仍选择本机执行机器和 Native 环境，继续使用原有工作区；已运行的命令须结束后再重启。
+宿主机模式允许任务以 Runner 用户权限访问其文件及桌面服务，适用于信任的本机任务。
+命令继承服务进程的普通环境变量和真实 `HOME`，不会自动加载交互终端的 shell 配置。
+微信开发者工具应由同一用户在该机器上打开并完成授权，CLI 即可发现该用户的本地连接记录。
+
+目前支持 Codex、Claude Code 和普通脚本。AI CLI 的会话配置、登录租约和生成的审批钩子
+继续使用会话目录，不写入宿主机的 Codex / Claude 配置；依赖隔离 HOME 才能加载配置的
+其他 CLI 会明确报错，可切回 `sandbox`。任务仍使用平台绑定的 Git 和模型凭据。
+
 ## 仓库缓存
 
 执行机器（Runner 或平台本机）按仓库记录 ID 维护宿主侧的私有裸仓库缓存。native 沙箱内的 LOOP 检出先用本次检出的 Git 凭据按仓库加锁刷新，再从本机缓存复制 Git 对象到工作区，将 origin 指回仓库地址。缓存不可用时会直接从远端克隆。每个工作区和快照各自保存 Git 对象，删除工作区后缓存仍可用于后续检出。Runner 0.12.0 起支持。Docker 沙箱照旧直接从远端克隆。

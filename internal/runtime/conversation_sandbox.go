@@ -26,6 +26,9 @@ func ConfigureConversationSandbox(ctx context.Context, sandbox Sandbox, root str
 	if err = os.MkdirAll(filepath.Join(root, "ws"), 0700); err != nil {
 		return err
 	}
+	if sandboxDriver(sandbox) == "host" {
+		return os.MkdirAll(filepath.Join(root, "home"), 0700)
+	}
 	if p, ok := unwrapSandbox(sandbox).(*processSandbox); ok {
 		return configureProcessConversationSandbox(p, root)
 	}
@@ -154,6 +157,9 @@ func resolveNativeConversationBinary(provider string) (string, error) {
 }
 
 func ensureConversationCLI(ctx context.Context, sandbox Sandbox, provider, home string) (string, error) {
+	if sandboxDriver(sandbox) == "host" {
+		return resolveNativeConversationBinary(provider)
+	}
 	if _, native := unwrapSandbox(sandbox).(*processSandbox); native {
 		// A native workspace runs the execution machine's own CLI, matching
 		// how the platform mode resolves host binaries.

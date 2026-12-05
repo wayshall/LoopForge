@@ -81,6 +81,9 @@ type Config struct {
 	// DisableRunSandboxReuse gives every task its own sandbox instead of one
 	// per run and sandbox definition.
 	DisableRunSandboxReuse bool
+	// NativeMode is a local opt-in: sandbox (default) or host. The server
+	// cannot enable unrestricted host execution through a sandbox profile.
+	NativeMode string
 	// ExtraBinaries maps a provider kind to a non-default binary name.
 	ExtraBinaries map[string]string
 	// ManagedCLIRoot explicitly opts platform runners into managed CLI coordination.
@@ -103,6 +106,16 @@ func DefaultStatePath() (string, error) {
 }
 
 func New(cfg Config) (*Daemon, error) {
+	cfg.NativeMode = strings.TrimSpace(cfg.NativeMode)
+	if cfg.NativeMode == "" {
+		cfg.NativeMode = "sandbox"
+	}
+	if cfg.NativeMode != "sandbox" && cfg.NativeMode != "host" {
+		return nil, fmt.Errorf("native-mode must be sandbox or host")
+	}
+	if cfg.NativeMode == "host" && goruntime.GOOS != "darwin" && goruntime.GOOS != "linux" {
+		return nil, fmt.Errorf("native-mode host only supports macOS and Linux")
+	}
 	cfg.ManagedCLIRoot = strings.TrimSpace(cfg.ManagedCLIRoot)
 	cfg.ServerURL = trimTrailingSlash(cfg.ServerURL)
 	if cfg.ServerURL == "" {
@@ -325,7 +338,7 @@ func (d *Daemon) registerLocked(ctx context.Context, runnerID string) error {
 		Labels:                 d.cfg.Labels,
 		MaxConcurrency:         d.cfg.MaxConcurrency,
 		Runtimes:               d.currentRuntimes(),
-		NativeSandboxAvailable: runtime.NativeSandboxAvailable(domain.SandboxDriverNative),
+		NativeSandboxAvailable: d.nativeExecutionAvailable(),
 	})
 	if err != nil {
 		return fmt.Errorf("register: %w", err)
@@ -431,7 +444,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 			RunningTasks:           int(atomic.LoadInt32(&d.running)),
 			Version:                runnerVersion,
 			Runtimes:               d.currentRuntimes(),
-			NativeSandboxAvailable: runtime.NativeSandboxAvailable(domain.SandboxDriverNative),
+			NativeSandboxAvailable: d.nativeExecutionAvailable(),
 		}
 		if req.RunningTasks > 0 {
 			req.Status = "busy"
@@ -974,6 +987,11 @@ func (d *Daemon) executeInvocation(ctx context.Context, task domain.RunnerTask) 
 	driver := "runner"
 	if task.Sandbox != nil {
 		driver = task.Sandbox.Profile.Driver
+	}
+	if d.cfg.NativeMode == "host" && sandbox != nil {
+		if actual, ok := sandbox.(interface{ Driver() string }); ok && actual.Driver() == "host" {
+			driver = "host"
+		}
 	}
 	target := d.mcpTarget(true, inv.GitHTTPCredentials)
 	sshRepoCount := len(inv.GitSSHRemotes())

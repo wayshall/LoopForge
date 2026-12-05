@@ -655,9 +655,9 @@ func (p *ConversationProcessPool) start(ctx context.Context, root, workspace str
 	command.AgentCLI.SystemPromptFile = conversationRemap(command.AgentCLI.SystemPromptFile, req.SourceRoot, root)
 	command.AgentCLI.PromptFile = conversationRemap(command.AgentCLI.PromptFile, req.SourceRoot, root)
 	command.WorkingDir = filepath.Join(root, "ws")
-	if spec != nil && spec.Profile.Driver == domain.SandboxDriverSeatbelt {
-		// macOS seatbelt has no mount namespace to map <root>/ws onto the run
-		// workspace, so point the sandboxed CLI directly at the run workspace.
+	if spec != nil && (spec.Profile.Driver == domain.SandboxDriverSeatbelt || sandboxDriver(sb) == "host") {
+		// Seatbelt and host mode have no mount namespace to map <root>/ws
+		// onto the run workspace. Use the existing checkout directly.
 		switch {
 		case sb != nil && strings.TrimSpace(sb.Workspace()) != "":
 			command.WorkingDir = sb.Workspace()

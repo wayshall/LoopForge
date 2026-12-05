@@ -68,7 +68,7 @@ func (d *Daemon) acquireTaskSandbox(ctx context.Context, task domain.RunnerTask)
 	requirements, resources := taskSandboxSpec(task)
 	key, id, shared := runSandboxKey(task, requirements, resources)
 	if !shared || d.cfg.DisableRunSandboxReuse {
-		sandbox, err := runtime.OpenRemoteSandbox(ctx, task.ID, d.taskWorkspace(task), task.Sandbox.Profile, requirements, resources)
+		sandbox, err := d.openTaskSandbox(ctx, task.ID, task, requirements, resources)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -97,7 +97,7 @@ func (d *Daemon) acquireTaskSandbox(ctx context.Context, task domain.RunnerTask)
 	entry.mu.Lock()
 	defer entry.mu.Unlock()
 	if entry.sandbox == nil {
-		sandbox, err := runtime.OpenRemoteSandbox(ctx, id, d.taskWorkspace(task), task.Sandbox.Profile, requirements, resources)
+		sandbox, err := d.openTaskSandbox(ctx, id, task, requirements, resources)
 		if err != nil {
 			release()
 			return nil, nil, err
@@ -105,6 +105,21 @@ func (d *Daemon) acquireTaskSandbox(ctx context.Context, task domain.RunnerTask)
 		entry.sandbox = sandbox
 	}
 	return entry.sandbox, release, nil
+}
+
+func (d *Daemon) openTaskSandbox(ctx context.Context, id string, task domain.RunnerTask, requirements runtime.SandboxRequirements, resources runtime.SandboxResources) (runtime.Sandbox, error) {
+	profile := task.Sandbox.Profile
+	if d.cfg.NativeMode == "host" {
+		switch strings.TrimSpace(profile.Driver) {
+		case domain.SandboxDriverNative, domain.SandboxDriverSeatbelt, domain.SandboxDriverBwrap:
+			return runtime.OpenHostSandbox(id, d.taskWorkspace(task), profile)
+		}
+	}
+	return runtime.OpenRemoteSandbox(ctx, id, d.taskWorkspace(task), profile, requirements, resources)
+}
+
+func (d *Daemon) nativeExecutionAvailable() bool {
+	return d.cfg.NativeMode == "host" || runtime.NativeSandboxAvailable(domain.SandboxDriverNative)
 }
 
 // closeRunSandboxes closes every shared sandbox of a finished run.

@@ -38,6 +38,7 @@ func main() {
 	autoUpdate := flag.Bool("auto-update", true, "check for platform updates before claiming queued work")
 	labels := flag.String("labels", "", "comma-separated runner labels")
 	reuseSandbox := flag.Bool("reuse-run-sandbox", true, "run all nodes of a run in one sandbox per definition instead of one per task")
+	nativeMode := flag.String("native-mode", "", "Native execution: sandbox (default) or host (uses this user's HOME without OS isolation); or AGENTFLOW_RUNNER_NATIVE_MODE")
 	flag.Parse()
 	loadDotEnv()
 
@@ -57,6 +58,7 @@ func main() {
 		DisableAutoUpdate:      !*autoUpdate,
 		ManagedCLIRoot:         strings.TrimSpace(os.Getenv("AGENTFLOW_MANAGED_CLI_ROOT")),
 		DisableRunSandboxReuse: !*reuseSandbox,
+		NativeMode:             firstNonEmpty(*nativeMode, os.Getenv("AGENTFLOW_RUNNER_NATIVE_MODE"), "sandbox"),
 	}
 	cfg.MaxConcurrency = concurrencyFromEnv(cfg.MaxConcurrency)
 	cfg.Labels = parseLabels(*labels)
@@ -66,6 +68,7 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("agentflow-runner %s connecting to %s (concurrency=%d)", runner.Version(), cfg.ServerURL, cfg.MaxConcurrency)
+	log.Printf("Native execution mode: %s", cfg.NativeMode)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

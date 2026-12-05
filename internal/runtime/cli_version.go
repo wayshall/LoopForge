@@ -70,6 +70,10 @@ func ObserveCLIVersion(ctx context.Context, sandbox Sandbox, provider, binary st
 		case *processSandbox, nil:
 			native, _ := sandbox.(*processSandbox)
 			version = probeHostCLIVersion(ctx, native, provider, binary)
+		case *localSandbox:
+			if sandbox.Driver() == "host" {
+				version = probeHostCLIVersion(ctx, nil, provider, binary)
+			}
 		}
 		if version != "" && ctx.Err() == nil {
 			report(version, "version_probe")

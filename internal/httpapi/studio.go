@@ -22,9 +22,8 @@ var studioAssetRef = regexp.MustCompile(`((?:href|src)=")(/[^"]+\.(?:js|css))(\?
 // Vite emits content-hashed files in assets/ using eight-character URL-safe hashes.
 var studioHashedChatAsset = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$`)
 
-func stampStudioIndex(static fs.FS, raw []byte) []byte {
-	html := string(raw)
-	html = studioAssetRef.ReplaceAllStringFunc(html, func(m string) string {
+func stampStudioAssets(static fs.FS, raw []byte) []byte {
+	html := studioAssetRef.ReplaceAllStringFunc(string(raw), func(m string) string {
 		sub := studioAssetRef.FindStringSubmatch(m)
 		if len(sub) < 5 {
 			return m
@@ -37,6 +36,11 @@ func stampStudioIndex(static fs.FS, raw []byte) []byte {
 		sum := sha256.Sum256(body)
 		return sub[1] + sub[2] + "?v=" + hex.EncodeToString(sum[:8]) + sub[4]
 	})
+	return []byte(html)
+}
+
+func stampStudioIndex(static fs.FS, raw []byte) []byte {
+	html := string(stampStudioAssets(static, raw))
 	domain := strings.TrimSpace(os.Getenv("AGENTFLOW_APP_DOMAIN"))
 	if domain == "" {
 		domain = strings.TrimSpace(os.Getenv("APP_DOMAIN"))
@@ -141,6 +145,15 @@ func studioFileServer(static fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name, ok := strings.CutPrefix(r.URL.Path, chatPath); ok {
 			w.Header().Set("Cache-Control", "no-store")
+			if name == "" {
+				if raw, err := fs.ReadFile(native, "index.html"); err == nil {
+					// Reuse the shell's cached language scripts inside the chatbot iframe.
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write(stampStudioAssets(static, raw))
+					return
+				}
+			}
 			if studioHashedChatAsset.MatchString(name) {
 				info, err := fs.Stat(native, name)
 				if errors.Is(err, fs.ErrNotExist) {
@@ -164,7 +177,7 @@ func studioFileServer(static fs.FS) http.Handler {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte(injectBuildCommit(string(raw))))
+			_, _ = w.Write([]byte(injectBuildCommit(string(stampStudioAssets(static, raw)))))
 			return
 		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" || r.URL.Path == "/vscode.html" {

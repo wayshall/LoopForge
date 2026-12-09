@@ -18,7 +18,50 @@ import (
 	"agentflow/internal/runtime"
 	"agentflow/internal/tracker"
 	webassets "agentflow/web"
+
+	"github.com/gin-gonic/gin"
 )
+
+func TestStudioPagesReuseVersionedSharedAssets(t *testing.T) {
+	const scripts = `<script src="/boot.js"></script><script src="/i18n-en.js"></script><script src="/i18n.js"></script>`
+	static := fstest.MapFS{
+		"index.html":             {Data: []byte(scripts)},
+		"login.html":             {Data: []byte(scripts)},
+		"native-chat/index.html": {Data: []byte(scripts + `<script src="/chatbot/assets/main-AbCd1234.js"></script>`)},
+		"boot.js":                {Data: []byte(`window.language = 'zh'`)},
+		"i18n.js":                {Data: []byte(`window.translate = () => {}`)},
+		"i18n-en.js":             {Data: []byte(`window.dictionary = {}`)},
+	}
+	h := gin.New()
+	h.Use(securityHeaders())
+	h.NoRoute(gin.WrapH(studioFileServer(static)))
+	for _, dictionary := range []string{`window.dictionary = {}`, `window.dictionary = {hello: 'Hello'}`} {
+		// A deployment must invalidate the dictionary in every entry page together.
+		static["i18n-en.js"].Data = []byte(dictionary)
+		for _, page := range []string{"/", "/login.html", "/chatbot/"} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, page, nil))
+			if rec.Code != http.StatusOK || strings.Contains(rec.Header().Get("Cache-Control"), "immutable") {
+				t.Fatalf("entry page %s must remain revalidatable: %d %v", page, rec.Code, rec.Header())
+			}
+			for _, name := range []string{"boot.js", "i18n-en.js", "i18n.js"} {
+				sum := sha256.Sum256(static[name].Data)
+				url := "/" + name + "?v=" + hex.EncodeToString(sum[:8])
+				if !strings.Contains(rec.Body.String(), `src="`+url+`"`) {
+					t.Fatalf("%s does not reuse the shared cache URL %s", page, url)
+				}
+				asset := httptest.NewRecorder()
+				h.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, url, nil))
+				if asset.Code != http.StatusOK || asset.Body.String() != string(static[name].Data) || asset.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+					t.Fatalf("%s must be served from immutable browser cache: %d %v", url, asset.Code, asset.Header())
+				}
+			}
+			if page == "/chatbot/" && !strings.Contains(rec.Body.String(), `src="/chatbot/assets/main-AbCd1234.js"`) {
+				t.Fatal("Vite content-hashed asset URLs must remain unchanged")
+			}
+		}
+	}
+}
 
 func TestStudioIndexStampsAssetsWithContentHash(t *testing.T) {
 	static, err := fs.Sub(webassets.Files, ".")
